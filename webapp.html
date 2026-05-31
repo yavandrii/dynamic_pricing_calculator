@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<title>Моделювання динамічного ціноутворення</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+       background: #f3f5f9; color: #1a2332; padding: 20px; }
+.container { max-width: 1280px; margin: 0 auto; }
+header { background: linear-gradient(135deg, #1e3a8a 0%, #3b5bdb 100%);
+         color: white; padding: 22px 28px; border-radius: 12px; margin-bottom: 20px;
+         box-shadow: 0 4px 12px rgba(30,58,138,0.18); }
+header h1 { font-size: 24px; font-weight: 600; margin-bottom: 4px; }
+header p { opacity: 0.92; font-size: 14px; }
+.layout { display: grid; grid-template-columns: 340px 1fr; gap: 20px; }
+.panel { background: white; border-radius: 12px; padding: 22px;
+         box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+.panel h2 { font-size: 16px; margin-bottom: 16px; color: #1e3a8a;
+            border-bottom: 2px solid #e3e8f0; padding-bottom: 8px; }
+.field { margin-bottom: 12px; }
+.field label { display: block; font-size: 13px; color: #4a5568;
+               margin-bottom: 4px; font-weight: 500; }
+.field input, .field select {
+    width: 100%; padding: 8px 10px; border: 1px solid #cbd5e0;
+    border-radius: 6px; font-size: 13px; font-family: 'JetBrains Mono', monospace;
+}
+.field input:focus { outline: none; border-color: #3b5bdb;
+                     box-shadow: 0 0 0 3px rgba(59,91,219,0.15); }
+.btn-group { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+button { padding: 10px 16px; border: none; border-radius: 6px;
+         font-size: 13px; font-weight: 500; cursor: pointer;
+         transition: all 0.15s; }
+.btn-primary { background: #3b5bdb; color: white; }
+.btn-primary:hover { background: #2545c7; }
+.btn-secondary { background: #e3e8f0; color: #1a2332; }
+.btn-secondary:hover { background: #d1d9e6; }
+.btn-success { background: #16a34a; color: white; }
+.btn-success:hover { background: #128039; }
+.tabs { display: flex; border-bottom: 2px solid #e3e8f0; margin-bottom: 18px; }
+.tab { padding: 10px 18px; cursor: pointer; font-size: 14px;
+       border-bottom: 3px solid transparent; margin-bottom: -2px;
+       color: #4a5568; }
+.tab.active { color: #1e3a8a; border-bottom-color: #3b5bdb;
+              font-weight: 600; }
+.tab-content { display: none; }
+.tab-content.active { display: block; }
+canvas { width: 100%; max-width: 100%; border: 1px solid #e3e8f0;
+         border-radius: 8px; background: white; }
+.results { background: #f7faff; padding: 16px; border-radius: 8px;
+           margin-top: 16px; border-left: 4px solid #3b5bdb; }
+.results h3 { font-size: 14px; color: #1e3a8a; margin-bottom: 10px; }
+.metric { display: flex; justify-content: space-between;
+          padding: 6px 0; border-bottom: 1px dashed #e0e6ee;
+          font-size: 13px; }
+.metric:last-child { border-bottom: none; }
+.metric-label { color: #4a5568; }
+.metric-value { color: #1a2332; font-weight: 600;
+                font-family: 'JetBrains Mono', monospace; }
+.equation { background: #fafbfc; padding: 14px; border-radius: 8px;
+            font-family: 'JetBrains Mono', monospace; font-size: 12.5px;
+            color: #2d3748; margin: 10px 0; line-height: 1.7;
+            border: 1px solid #e3e8f0; }
+.equation .label { color: #718096; font-size: 11px; }
+.status { padding: 10px 14px; border-radius: 6px; font-size: 13px;
+          margin-top: 10px; }
+.status.ok { background: #d1fae5; color: #065f46; }
+.status.error { background: #fee2e2; color: #991b1b; }
+.eig-table { width: 100%; font-size: 12.5px; margin-top: 8px; }
+.eig-table th, .eig-table td { text-align: left; padding: 6px 8px;
+                                border-bottom: 1px solid #e3e8f0; }
+.eig-table th { background: #f7faff; color: #4a5568; font-weight: 600; }
+.stable { color: #16a34a; font-weight: 600; }
+.unstable { color: #dc2626; font-weight: 600; }
+footer { text-align: center; margin-top: 24px; color: #718096; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="container">
+
+<header>
+  <h1>Веб-додаток моделювання динамічного ціноутворення</h1>
+  <p>Аналіз стаціонарних станів, стійкості та оптимального керування для підпискових сервісів</p>
+</header>
+
+<div class="layout">
+
+  <div class="panel">
+    <h2>Параметри моделі</h2>
+
+    <div class="field"><label>C₀ — базовий відтік</label>
+      <input id="C0" type="number" step="0.001" value="0.06"></div>
+    <div class="field"><label>C₁ — чутливість до ціни</label>
+      <input id="C1" type="number" step="0.0001" value="0.004"></div>
+    <div class="field"><label>C₂ — вплив залученості</label>
+      <input id="C2" type="number" step="0.0001" value="0.002"></div>
+    <div class="field"><label>α — масштаб залучення</label>
+      <input id="alpha" type="number" step="1" value="350"></div>
+    <div class="field"><label>γ — еластичність за E</label>
+      <input id="gamma" type="number" step="0.05" value="0.6"></div>
+    <div class="field"><label>ε — еластичність за p</label>
+      <input id="epsilon" type="number" step="0.05" value="0.8"></div>
+    <div class="field"><label>a — мережевий ефект</label>
+      <input id="a" type="number" step="0.0001" value="0.002"></div>
+    <div class="field"><label>b — затухання залученості</label>
+      <input id="b" type="number" step="0.01" value="0.1"></div>
+    <div class="field"><label>C_max — верхня межа відтоку</label>
+      <input id="Cmax" type="number" step="0.05" value="0.3"></div>
+    <div class="field"><label>r — ставка дисконтування</label>
+      <input id="r" type="number" step="0.001" value="0.01"></div>
+    <div class="field"><label>T — горизонт (місяці)</label>
+      <input id="T" type="number" step="1" value="24"></div>
+    <div class="field"><label>N₀ — початкова к-сть підписників</label>
+      <input id="N0" type="number" step="100" value="5000"></div>
+    <div class="field"><label>E₀ — початкова залученість</label>
+      <input id="E0" type="number" step="0.5" value="3"></div>
+    <div class="field"><label>p — фіксована ціна</label>
+      <input id="p_fix" type="number" step="0.5" value="10"></div>
+
+    <div class="btn-group">
+      <button class="btn-primary" onclick="runAll()">▶ Обчислити</button>
+      <button class="btn-secondary" onclick="resetParams()">↻ Скинути</button>
+    </div>
+    <div id="status" class="status ok" style="display:none">Готово</div>
+  </div>
+
+  <div class="panel">
+    <div class="tabs">
+      <div class="tab active" onclick="showTab('dynamics')">Динаміка</div>
+      <div class="tab" onclick="showTab('phase')">Фазовий портрет</div>
+      <div class="tab" onclick="showTab('stationary')">Стаціонарні стани</div>
+      <div class="tab" onclick="showTab('jacobian')">Матриця Якобі</div>
+      <div class="tab" onclick="showTab('optimal')">Оптимальне керування</div>
+    </div>
+
+    <div id="tab-dynamics" class="tab-content active">
+      <h3 style="margin-bottom:8px;font-size:15px;color:#1e3a8a">
+        Динаміка N(t) і E(t) при фіксованій ціні</h3>
+      <canvas id="cv_dynamics" width="900" height="380"></canvas>
+      <div class="results">
+        <h3>Метрики у точці t = T</h3>
+        <div id="dyn_metrics"></div>
+      </div>
+    </div>
+
+    <div id="tab-phase" class="tab-content">
+      <h3 style="margin-bottom:8px;font-size:15px;color:#1e3a8a">
+        Фазовий портрет та траєкторії</h3>
+      <canvas id="cv_phase" width="900" height="500"></canvas>
+      <div class="results">
+        <h3>Аналіз</h3>
+        <div id="phase_info"></div>
+      </div>
+    </div>
+
+    <div id="tab-stationary" class="tab-content">
+      <h3 style="margin-bottom:8px;font-size:15px;color:#1e3a8a">
+        Залежність стаціонарних точок від ціни</h3>
+      <canvas id="cv_stat" width="900" height="380"></canvas>
+      <div class="results">
+        <h3>Знайдені корені при поточному p</h3>
+        <div id="stat_table"></div>
+      </div>
+    </div>
+
+    <div id="tab-jacobian" class="tab-content">
+      <h3 style="margin-bottom:8px;font-size:15px;color:#1e3a8a">
+        Матриця Якобі та власні значення</h3>
+      <div class="equation">
+        <span class="label">Загальний вигляд:</span><br>
+        J = | ∂f/∂N   ∂f/∂E |<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;| ∂g/∂N   ∂g/∂E |<br>
+        <br>
+        ∂f/∂N = −C(p,E)<br>
+        ∂f/∂E = α·γ·E^(γ−1)·p^(−ε) − N·∂C/∂E<br>
+        ∂g/∂N = a<br>
+        ∂g/∂E = −b
+      </div>
+      <div id="jacobian_results"></div>
+    </div>
+
+    <div id="tab-optimal" class="tab-content">
+      <h3 style="margin-bottom:8px;font-size:15px;color:#1e3a8a">
+        Оптимальне керування ціною p*(t)</h3>
+      <canvas id="cv_opt" width="900" height="420"></canvas>
+      <div class="results">
+        <h3>Порівняння стратегій</h3>
+        <div id="opt_metrics"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<footer>
+  Курсова робота · Кафедра прикладної математики НУ «Львівська політехніка» · 2026
+</footer>
+
+</div>
+
+<script>
+// ========================== Базові утиліти ==========================
+function getParams() {
+  return {
+    C0: +document.getElementById('C0').value,
+    C1: +document.getElementById('C1').value,
+    C2: +document.getElementById('C2').value,
+    alpha: +document.getElementById('alpha').value,
+    gamma: +document.getElementById('gamma').value,
+    epsilon: +document.getElementById('epsilon').value,
+    a: +document.getElementById('a').value,
+    b: +document.getElementById('b').value,
+    Cmax: +document.getElementById('Cmax').value,
+    r: +document.getElementById('r').value,
+    T: +document.getElementById('T').value,
+    N0: +document.getElementById('N0').value,
+    E0: +document.getElementById('E0').value,
+    p_fix: +document.getElementById('p_fix').value
+  };
+}
+
+function C_func(p, E, P) {
+  const h = P.C0 + P.C1 * p - P.C2 * E;
+  return P.Cmax / (1 + Math.exp(-h));
+}
+
+function rhs(N, E, p, P) {
+  const A = P.alpha * Math.pow(Math.max(E, 1e-9), P.gamma) * Math.pow(p, -P.epsilon);
+  const C = C_func(p, E, P);
+  return [A - C * N, P.a * N - P.b * E];
+}
+
+function rk4(N0, E0, pFun, P, t0, t1, n) {
+  const dt = (t1 - t0) / n;
+  const ts = [t0], Ns = [N0], Es = [E0];
+  let N = N0, E = E0;
+  for (let k = 0; k < n; k++) {
+    const t = t0 + k * dt;
+    const p1 = pFun(t);
+    const pmid = pFun(t + dt / 2);
+    const p2 = pFun(t + dt);
+    const [k1n, k1e] = rhs(N, E, p1, P);
+    const [k2n, k2e] = rhs(N + dt / 2 * k1n, E + dt / 2 * k1e, pmid, P);
+    const [k3n, k3e] = rhs(N + dt / 2 * k2n, E + dt / 2 * k2e, pmid, P);
+    const [k4n, k4e] = rhs(N + dt * k3n, E + dt * k3e, p2, P);
+    N += dt / 6 * (k1n + 2 * k2n + 2 * k3n + k4n);
+    E += dt / 6 * (k1e + 2 * k2e + 2 * k3e + k4e);
+    ts.push(t + dt); Ns.push(N); Es.push(E);
+  }
+  return { ts, Ns, Es };
+}
+
+function findStationary(p, P) {
+  const f = N => {
+    if (N <= 0) return 1e10;
+    const E = (P.a / P.b) * N;
+    const A = P.alpha * Math.pow(E, P.gamma) * Math.pow(p, -P.epsilon);
+    return A - C_func(p, E, P) * N;
+  };
+  const grid = [];
+  for (let i = 0; i <= 600; i++) {
+    grid.push(Math.pow(10, 0.3 + 6.7 * i / 600));
+  }
+  const roots = [];
+  let prev = f(grid[0]);
+  for (let i = 1; i < grid.length; i++) {
+    const cur = f(grid[i]);
+    if (prev * cur < 0) {
+      let lo = grid[i - 1], hi = grid[i];
+      for (let j = 0; j < 60; j++) {
+        const mid = (lo + hi) / 2;
+        const fm = f(mid);
+        if (fm * f(lo) < 0) hi = mid; else lo = mid;
+      }
+      roots.push((lo + hi) / 2);
+    }
+    prev = cur;
+  }
+  return roots;
+}
+
+function jacobian(N, E, p, P) {
+  const h = P.C0 + P.C1 * p - P.C2 * E;
+  const sig = 1 / (1 + Math.exp(-h));
+  const C = P.Cmax * sig;
+  const dC_dE = P.Cmax * sig * (1 - sig) * (-P.C2);
+  const A_E = P.alpha * P.gamma * Math.pow(Math.max(E, 1e-9), P.gamma - 1)
+              * Math.pow(p, -P.epsilon);
+  return [[-C, A_E - N * dC_dE], [P.a, -P.b]];
+}
+
+function eig2x2(J) {
+  const tr = J[0][0] + J[1][1];
+  const det = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+  const D = tr * tr - 4 * det;
+  if (D >= 0) {
+    const s = Math.sqrt(D);
+    return [{ re: (tr + s) / 2, im: 0 }, { re: (tr - s) / 2, im: 0 }];
+  } else {
+    const s = Math.sqrt(-D);
+    return [{ re: tr / 2, im: s / 2 }, { re: tr / 2, im: -s / 2 }];
+  }
+}
+
+// ========================== Малювання ==========================
+function clearCanvas(ctx, c) {
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, c.width, c.height);
+}
+
+function drawAxes(ctx, c, xMin, xMax, yMin, yMax, xLabel, yLabel, title) {
+  const m = { l: 65, r: 20, t: 30, b: 50 };
+  const w = c.width - m.l - m.r, h = c.height - m.t - m.b;
+  ctx.strokeStyle = '#cbd5e0'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(m.l, m.t); ctx.lineTo(m.l, m.t + h);
+  ctx.lineTo(m.l + w, m.t + h); ctx.stroke();
+  // сітка
+  ctx.strokeStyle = '#edf0f5'; ctx.lineWidth = 0.5;
+  for (let i = 1; i <= 5; i++) {
+    const x = m.l + w * i / 5;
+    ctx.beginPath(); ctx.moveTo(x, m.t); ctx.lineTo(x, m.t + h); ctx.stroke();
+    const y = m.t + h * i / 5;
+    ctx.beginPath(); ctx.moveTo(m.l, y); ctx.lineTo(m.l + w, y); ctx.stroke();
+  }
+  // підписи
+  ctx.fillStyle = '#4a5568'; ctx.font = '11px Arial'; ctx.textAlign = 'center';
+  for (let i = 0; i <= 5; i++) {
+    const x = m.l + w * i / 5;
+    const v = xMin + (xMax - xMin) * i / 5;
+    ctx.fillText(v.toFixed(1), x, m.t + h + 16);
+  }
+  ctx.textAlign = 'right';
+  for (let i = 0; i <= 5; i++) {
+    const y = m.t + h * (5 - i) / 5;
+    const v = yMin + (yMax - yMin) * i / 5;
+    const txt = Math.abs(v) > 10000 ? v.toExponential(1) :
+                Math.abs(v) < 0.01 && v !== 0 ? v.toExponential(1) :
+                v.toFixed(v > 100 ? 0 : 2);
+    ctx.fillText(txt, m.l - 6, y + 4);
+  }
+  // підписи осей
+  ctx.fillStyle = '#1a2332'; ctx.font = '12px Arial'; ctx.textAlign = 'center';
+  ctx.fillText(xLabel, m.l + w / 2, m.t + h + 38);
+  ctx.save();
+  ctx.translate(15, m.t + h / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText(yLabel, 0, 0);
+  ctx.restore();
+  // заголовок
+  ctx.font = 'bold 13px Arial'; ctx.fillStyle = '#1e3a8a';
+  ctx.fillText(title, c.width / 2, 18);
+  return { m, w, h, xMin, xMax, yMin, yMax };
+}
+
+function plotLine(ctx, ax, xs, ys, color, lineWidth = 2, dashed = false) {
+  ctx.strokeStyle = color; ctx.lineWidth = lineWidth;
+  if (dashed) ctx.setLineDash([6, 4]); else ctx.setLineDash([]);
+  ctx.beginPath();
+  for (let i = 0; i < xs.length; i++) {
+    const px = ax.m.l + ax.w * (xs[i] - ax.xMin) / (ax.xMax - ax.xMin);
+    const py = ax.m.t + ax.h * (1 - (ys[i] - ax.yMin) / (ax.yMax - ax.yMin));
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function plotLegend(ctx, items, x0, y0) {
+  ctx.font = '12px Arial'; ctx.textAlign = 'left';
+  let y = y0;
+  for (const it of items) {
+    ctx.fillStyle = it.color;
+    ctx.fillRect(x0, y - 8, 14, 3);
+    ctx.fillStyle = '#1a2332';
+    ctx.fillText(it.label, x0 + 20, y);
+    y += 18;
+  }
+}
+
+// ========================== Вкладка: динаміка ==========================
+function tabDynamics() {
+  const P = getParams();
+  const c = document.getElementById('cv_dynamics');
+  const ctx = c.getContext('2d');
+  clearCanvas(ctx, c);
+  const sol = rk4(P.N0, P.E0, () => P.p_fix, P, 0, P.T, 600);
+  // дві осі ординат — N та E
+  const Nmax = Math.max(...sol.Ns) * 1.1;
+  const Emax = Math.max(...sol.Es) * 1.1;
+  // верхня частина — N
+  const m = { l: 65, r: 65, t: 30, b: 50 };
+  const w = c.width - m.l - m.r, h = c.height - m.t - m.b;
+  ctx.strokeStyle = '#cbd5e0'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(m.l, m.t); ctx.lineTo(m.l, m.t + h);
+  ctx.lineTo(m.l + w, m.t + h); ctx.lineTo(m.l + w, m.t); ctx.stroke();
+  ctx.strokeStyle = '#edf0f5'; ctx.lineWidth = 0.5;
+  for (let i = 1; i <= 5; i++) {
+    const x = m.l + w * i / 5;
+    ctx.beginPath(); ctx.moveTo(x, m.t); ctx.lineTo(x, m.t + h); ctx.stroke();
+    const y = m.t + h * i / 5;
+    ctx.beginPath(); ctx.moveTo(m.l, y); ctx.lineTo(m.l + w, y); ctx.stroke();
+  }
+  ctx.fillStyle = '#4a5568'; ctx.font = '11px Arial'; ctx.textAlign = 'center';
+  for (let i = 0; i <= 5; i++) {
+    const t_ = P.T * i / 5;
+    ctx.fillText(t_.toFixed(1), m.l + w * i / 5, m.t + h + 16);
+  }
+  ctx.textAlign = 'right'; ctx.fillStyle = '#3b5bdb';
+  for (let i = 0; i <= 5; i++) {
+    const v = Nmax * i / 5;
+    ctx.fillText(v.toFixed(0), m.l - 6, m.t + h * (5 - i) / 5 + 4);
+  }
+  ctx.textAlign = 'left'; ctx.fillStyle = '#dc2626';
+  for (let i = 0; i <= 5; i++) {
+    const v = Emax * i / 5;
+    ctx.fillText(v.toFixed(1), m.l + w + 6, m.t + h * (5 - i) / 5 + 4);
+  }
+  ctx.fillStyle = '#1a2332'; ctx.font = '12px Arial'; ctx.textAlign = 'center';
+  ctx.fillText('Час t, місяці', m.l + w / 2, m.t + h + 38);
+  ctx.save(); ctx.translate(15, m.t + h / 2); ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = '#3b5bdb'; ctx.fillText('Кількість підписників N(t)', 0, 0);
+  ctx.restore();
+  ctx.save(); ctx.translate(c.width - 12, m.t + h / 2); ctx.rotate(Math.PI / 2);
+  ctx.fillStyle = '#dc2626'; ctx.fillText('Залученість E(t)', 0, 0);
+  ctx.restore();
+  ctx.font = 'bold 13px Arial'; ctx.fillStyle = '#1e3a8a';
+  ctx.fillText(`Динаміка при p = ${P.p_fix} (фіксована ціна)`, c.width / 2, 18);
+  // лінії
+  function px(t) { return m.l + w * t / P.T; }
+  function pyN(n) { return m.t + h * (1 - n / Nmax); }
+  function pyE(e) { return m.t + h * (1 - e / Emax); }
+  ctx.strokeStyle = '#3b5bdb'; ctx.lineWidth = 2.2; ctx.beginPath();
+  for (let i = 0; i < sol.ts.length; i++) {
+    if (i === 0) ctx.moveTo(px(sol.ts[i]), pyN(sol.Ns[i]));
+    else ctx.lineTo(px(sol.ts[i]), pyN(sol.Ns[i]));
+  }
+  ctx.stroke();
+  ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 2.2; ctx.setLineDash([6, 3]);
+  ctx.beginPath();
+  for (let i = 0; i < sol.ts.length; i++) {
+    if (i === 0) ctx.moveTo(px(sol.ts[i]), pyE(sol.Es[i]));
+    else ctx.lineTo(px(sol.ts[i]), pyE(sol.Es[i]));
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+
+  // легенда
+  ctx.font = '12px Arial'; ctx.textAlign = 'left';
+  ctx.fillStyle = '#3b5bdb'; ctx.fillRect(m.l + 12, m.t + 12, 16, 3);
+  ctx.fillStyle = '#1a2332'; ctx.fillText('N(t)', m.l + 34, m.t + 16);
+  ctx.fillStyle = '#dc2626'; ctx.fillRect(m.l + 70, m.t + 12, 16, 3);
+  ctx.fillStyle = '#1a2332'; ctx.fillText('E(t)', m.l + 92, m.t + 16);
+
+  // метрики
+  const Nf = sol.Ns[sol.Ns.length - 1], Ef = sol.Es[sol.Es.length - 1];
+  const C_T = C_func(P.p_fix, Ef, P);
+  const revenue = P.p_fix * Nf;
+  // дисконтований дохід
+  let J = 0;
+  for (let i = 0; i < sol.ts.length - 1; i++) {
+    const dt = sol.ts[i + 1] - sol.ts[i];
+    J += 0.5 * (P.p_fix * sol.Ns[i] * Math.exp(-P.r * sol.ts[i]) +
+                P.p_fix * sol.Ns[i + 1] * Math.exp(-P.r * sol.ts[i + 1])) * dt;
+  }
+  const div = document.getElementById('dyn_metrics');
+  div.innerHTML = `
+    <div class="metric"><span class="metric-label">N(T)</span>
+      <span class="metric-value">${Nf.toFixed(0)}</span></div>
+    <div class="metric"><span class="metric-label">E(T)</span>
+      <span class="metric-value">${Ef.toFixed(2)}</span></div>
+    <div class="metric"><span class="metric-label">Відтік C(T)</span>
+      <span class="metric-value">${(C_T * 100).toFixed(2)}%/міс</span></div>
+    <div class="metric"><span class="metric-label">Місячний дохід p·N(T)</span>
+      <span class="metric-value">${revenue.toFixed(0)} у.о.</span></div>
+    <div class="metric"><span class="metric-label">Дисконтований дохід J</span>
+      <span class="metric-value">${J.toExponential(3)}</span></div>
+  `;
+}
+
+// ========================== Вкладка: фазовий портрет ==========================
+function tabPhase() {
+  const P = getParams();
+  const c = document.getElementById('cv_phase');
+  const ctx = c.getContext('2d');
+  clearCanvas(ctx, c);
+  const roots = findStationary(P.p_fix, P);
+  // межі по N: вибираємо так щоб охопити стійку точку
+  let Nmax = 25000, Emax = 400;
+  if (roots.length) {
+    Nmax = Math.max(...roots) * 1.4;
+    Emax = (P.a / P.b) * Nmax * 1.1;
+  }
+  const ax = drawAxes(ctx, c, 0, Nmax, 0, Emax,
+                      'Кількість підписників N',
+                      'Залученість E',
+                      `Фазовий портрет при p = ${P.p_fix}`);
+  // векторне поле
+  ctx.strokeStyle = '#a8b3c5'; ctx.lineWidth = 0.8;
+  for (let i = 1; i <= 14; i++) {
+    for (let j = 1; j <= 10; j++) {
+      const N = Nmax * i / 15, E = Emax * j / 11;
+      const [dn, de] = rhs(N, E, P.p_fix, P);
+      const speed = Math.sqrt(dn * dn + de * de) + 1e-12;
+      const px = ax.m.l + ax.w * (N - ax.xMin) / (ax.xMax - ax.xMin);
+      const py = ax.m.t + ax.h * (1 - (E - ax.yMin) / (ax.yMax - ax.yMin));
+      const dpx = 14 * dn / speed;
+      const dpy = -14 * de / speed; // знак мінус — y осі pixel вниз
+      ctx.beginPath(); ctx.moveTo(px, py);
+      ctx.lineTo(px + dpx, py + dpy); ctx.stroke();
+      // стрілка
+      const ang = Math.atan2(dpy, dpx);
+      ctx.beginPath();
+      ctx.moveTo(px + dpx, py + dpy);
+      ctx.lineTo(px + dpx - 5 * Math.cos(ang - 0.4),
+                 py + dpy - 5 * Math.sin(ang - 0.4));
+      ctx.moveTo(px + dpx, py + dpy);
+      ctx.lineTo(px + dpx - 5 * Math.cos(ang + 0.4),
+                 py + dpy - 5 * Math.sin(ang + 0.4));
+      ctx.stroke();
+    }
+  }
+  // траєкторії
+  const ics = [
+    [Nmax * 0.05, Emax * 0.1], [Nmax * 0.15, Emax * 0.5],
+    [Nmax * 0.3, Emax * 0.05], [Nmax * 0.5, Emax * 0.7],
+    [Nmax * 0.7, Emax * 0.3], [Nmax * 0.9, Emax * 0.6],
+    [Nmax * 0.2, Emax * 0.9]
+  ];
+  const palette = ['#3b5bdb', '#16a34a', '#dc2626', '#9333ea',
+                   '#ea580c', '#0891b2', '#be185d'];
+  for (let k = 0; k < ics.length; k++) {
+    const [n0, e0] = ics[k];
+    const sol = rk4(n0, e0, () => P.p_fix, P, 0, 100, 600);
+    ctx.strokeStyle = palette[k]; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i < sol.Ns.length; i++) {
+      const N = sol.Ns[i], E = sol.Es[i];
+      if (N < 0 || N > Nmax || E < 0 || E > Emax) continue;
+      const px = ax.m.l + ax.w * N / Nmax;
+      const py = ax.m.t + ax.h * (1 - E / Emax);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    // початкова точка
+    const px = ax.m.l + ax.w * n0 / Nmax;
+    const py = ax.m.t + ax.h * (1 - e0 / Emax);
+    ctx.fillStyle = palette[k];
+    ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill();
+  }
+  // стаціонарні точки
+  const phaseInfo = document.getElementById('phase_info');
+  let rows = '';
+  for (const r of roots) {
+    const E = (P.a / P.b) * r;
+    const J = jacobian(r, E, P.p_fix, P);
+    const eigs = eig2x2(J);
+    const stable = eigs.every(e => e.re < 0);
+    const px = ax.m.l + ax.w * r / Nmax;
+    const py = ax.m.t + ax.h * (1 - E / Emax);
+    ctx.fillStyle = stable ? '#dc2626' : '#ea580c';
+    ctx.beginPath();
+    const sides = 5;
+    for (let i = 0; i < sides * 2; i++) {
+      const ang = -Math.PI / 2 + Math.PI * i / sides;
+      const rad = (i % 2 === 0) ? 10 : 4;
+      const sx = px + rad * Math.cos(ang);
+      const sy = py + rad * Math.sin(ang);
+      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = stable ? '#7a1313' : '#7a3309'; ctx.lineWidth = 1.5;
+    ctx.stroke();
+    rows += `<div class="metric"><span class="metric-label">
+      ${stable ? '<span class="stable">●</span> Стійка' :
+                 '<span class="unstable">●</span> Сідло'}
+      (N*, E*)</span>
+      <span class="metric-value">(${r.toFixed(0)}, ${E.toFixed(2)})</span></div>`;
+  }
+  if (!roots.length) {
+    rows = '<div style="color:#dc2626;font-size:13px">' +
+           'Стаціонарних точок не знайдено в досліджуваному діапазоні. ' +
+           'При даному p ціна занадто низька — система росте необмежено.</div>';
+  }
+  phaseInfo.innerHTML = rows;
+}
+
+// ========================== Вкладка: стаціонарні точки vs ціна ==========================
+function tabStationary() {
+  const P = getParams();
+  const c = document.getElementById('cv_stat');
+  const ctx = c.getContext('2d');
+  clearCanvas(ctx, c);
+  const pmin = 5, pmax = 25;
+  const ps = [], Nstars = [], Estars = [], Nsaddles = [];
+  for (let i = 0; i <= 80; i++) {
+    const p = pmin + (pmax - pmin) * i / 80;
+    const roots = findStationary(p, P);
+    if (roots.length >= 1) {
+      // стійкі та нестійкі
+      const stables = [], saddles = [];
+      for (const r of roots) {
+        const E = (P.a / P.b) * r;
+        const J = jacobian(r, E, p, P);
+        const eigs = eig2x2(J);
+        const stab = eigs.every(e => e.re < 0);
+        if (stab) stables.push(r); else saddles.push(r);
+      }
+      ps.push(p);
+      Nstars.push(stables.length ? Math.min(...stables) : NaN);
+      Estars.push(stables.length ? (P.a / P.b) * Math.min(...stables) : NaN);
+      Nsaddles.push(saddles.length ? Math.max(...saddles) : NaN);
+    }
+  }
+  const validN = Nstars.filter(v => !isNaN(v));
+  const validS = Nsaddles.filter(v => !isNaN(v));
+  const Nmax = Math.max(...validN, ...validS) * 1.1;
+  const ax = drawAxes(ctx, c, pmin, pmax, 0, Nmax,
+                      'Ціна p',
+                      'Стаціонарне N*',
+                      'Залежність стаціонарних точок від ціни');
+  // стійка гілка
+  ctx.strokeStyle = '#16a34a'; ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  let started = false;
+  for (let i = 0; i < ps.length; i++) {
+    if (isNaN(Nstars[i])) { started = false; continue; }
+    const px = ax.m.l + ax.w * (ps[i] - pmin) / (pmax - pmin);
+    const py = ax.m.t + ax.h * (1 - Nstars[i] / Nmax);
+    if (!started) { ctx.moveTo(px, py); started = true; }
+    else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  // нестійка гілка
+  ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 2.4; ctx.setLineDash([6, 3]);
+  ctx.beginPath(); started = false;
+  for (let i = 0; i < ps.length; i++) {
+    if (isNaN(Nsaddles[i])) { started = false; continue; }
+    const px = ax.m.l + ax.w * (ps[i] - pmin) / (pmax - pmin);
+    const py = ax.m.t + ax.h * (1 - Nsaddles[i] / Nmax);
+    if (!started) { ctx.moveTo(px, py); started = true; }
+    else ctx.lineTo(px, py);
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+  // легенда
+  ctx.font = '12px Arial'; ctx.textAlign = 'left';
+  ctx.fillStyle = '#16a34a'; ctx.fillRect(ax.m.l + 20, ax.m.t + 14, 16, 3);
+  ctx.fillStyle = '#1a2332'; ctx.fillText('Стійка гілка', ax.m.l + 42, ax.m.t + 18);
+  ctx.fillStyle = '#dc2626'; ctx.fillRect(ax.m.l + 140, ax.m.t + 14, 16, 3);
+  ctx.fillStyle = '#1a2332'; ctx.fillText('Нестійка (сідло)', ax.m.l + 162, ax.m.t + 18);
+
+  // таблиця для поточного p
+  const roots = findStationary(P.p_fix, P);
+  let table = '<table class="eig-table"><thead><tr>' +
+              '<th>N*</th><th>E*</th><th>Тип</th></tr></thead><tbody>';
+  for (const r of roots) {
+    const E = (P.a / P.b) * r;
+    const J = jacobian(r, E, P.p_fix, P);
+    const eigs = eig2x2(J);
+    const stab = eigs.every(e => e.re < 0);
+    table += `<tr><td>${r.toFixed(1)}</td><td>${E.toFixed(2)}</td>` +
+             `<td class="${stab ? 'stable' : 'unstable'}">` +
+             `${stab ? 'Стійка' : 'Сідло'}</td></tr>`;
+  }
+  table += '</tbody></table>';
+  if (!roots.length) {
+    table = '<div style="color:#dc2626">Коренів немає при p = ' +
+            P.p_fix + '</div>';
+  }
+  document.getElementById('stat_table').innerHTML = table;
+}
+
+// ========================== Вкладка: Якобі ==========================
+function tabJacobian() {
+  const P = getParams();
+  const roots = findStationary(P.p_fix, P);
+  let html = '';
+  if (!roots.length) {
+    html = '<div style="color:#dc2626">Стаціонарних точок не знайдено</div>';
+  } else {
+    for (const r of roots) {
+      const E = (P.a / P.b) * r;
+      const J = jacobian(r, E, P.p_fix, P);
+      const eigs = eig2x2(J);
+      const stab = eigs.every(e => e.re < 0);
+      const tr = J[0][0] + J[1][1];
+      const det = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+      html += `<div class="results"><h3>Точка (N* = ${r.toFixed(1)},
+        E* = ${E.toFixed(2)}) — <span class="${stab ? 'stable' : 'unstable'}">
+        ${stab ? 'СТІЙКА' : 'СІДЛО'}</span></h3>
+        <div class="equation">
+          J = | ${J[0][0].toFixed(5)}   ${J[0][1].toFixed(5)} |<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;| ${J[1][0].toFixed(5)}   ${J[1][1].toFixed(5)} |
+        </div>
+        <div class="metric"><span class="metric-label">tr(J)</span>
+          <span class="metric-value">${tr.toFixed(5)}</span></div>
+        <div class="metric"><span class="metric-label">det(J)</span>
+          <span class="metric-value">${det.toFixed(7)}</span></div>
+        <div class="metric"><span class="metric-label">λ₁</span>
+          <span class="metric-value">${eigs[0].re.toFixed(5)}` +
+          (Math.abs(eigs[0].im) > 1e-9 ?
+           ` ${eigs[0].im > 0 ? '+' : ''}${eigs[0].im.toFixed(5)}i` : '') +
+          `</span></div>
+        <div class="metric"><span class="metric-label">λ₂</span>
+          <span class="metric-value">${eigs[1].re.toFixed(5)}` +
+          (Math.abs(eigs[1].im) > 1e-9 ?
+           ` ${eigs[1].im > 0 ? '+' : ''}${eigs[1].im.toFixed(5)}i` : '') +
+          `</span></div>
+      </div>`;
+    }
+  }
+  document.getElementById('jacobian_results').innerHTML = html;
+}
+
+// ========================== Вкладка: оптимальне керування ==========================
+function optimalControl(P) {
+  const nSteps = 600;
+  const dt = P.T / nSteps;
+  const ts = []; for (let k = 0; k <= nSteps; k++) ts.push(k * dt);
+  let p = new Array(nSteps + 1).fill(10);
+  const N = new Array(nSteps + 1), E = new Array(nSteps + 1);
+  const lam1 = new Array(nSteps + 1), lam2 = new Array(nSteps + 1);
+  const pGrid = []; for (let i = 0; i < 100; i++) pGrid.push(1 + 29 * i / 99);
+
+  function f_state(N_, E_, p_) {
+    const A = P.alpha * Math.pow(Math.max(E_, 1e-6), P.gamma)
+              * Math.pow(p_, -P.epsilon);
+    const C = C_func(p_, E_, P);
+    return [A - C * N_, P.a * N_ - P.b * E_];
+  }
+  function H_val(p_, N_, E_, l1, l2, tt) {
+    const e_rt = Math.exp(-P.r * tt);
+    const A = P.alpha * Math.pow(Math.max(E_, 1e-6), P.gamma)
+              * Math.pow(p_, -P.epsilon);
+    const C = C_func(p_, E_, P);
+    return p_ * N_ * e_rt + l1 * (A - C * N_) + l2 * (P.a * N_ - P.b * E_);
+  }
+
+  for (let it = 0; it < 50; it++) {
+    N[0] = P.N0; E[0] = P.E0;
+    for (let k = 0; k < nSteps; k++) {
+      const [k1n, k1e] = f_state(N[k], E[k], p[k]);
+      const pmid = (p[k] + p[k + 1]) / 2;
+      const [k2n, k2e] = f_state(N[k] + dt / 2 * k1n, E[k] + dt / 2 * k1e, pmid);
+      const [k3n, k3e] = f_state(N[k] + dt / 2 * k2n, E[k] + dt / 2 * k2e, pmid);
+      const [k4n, k4e] = f_state(N[k] + dt * k3n, E[k] + dt * k3e, p[k + 1]);
+      N[k + 1] = N[k] + dt / 6 * (k1n + 2 * k2n + 2 * k3n + k4n);
+      E[k + 1] = E[k] + dt / 6 * (k1e + 2 * k2e + 2 * k3e + k4e);
+    }
+    lam1[nSteps] = 0; lam2[nSteps] = 0;
+    for (let k = nSteps; k > 0; k--) {
+      const tt = ts[k];
+      const e_rt = Math.exp(-P.r * tt);
+      const h = P.C0 + P.C1 * p[k] - P.C2 * E[k];
+      const sig = 1 / (1 + Math.exp(-h));
+      const C = P.Cmax * sig;
+      const dC_dE = P.Cmax * sig * (1 - sig) * (-P.C2);
+      const A_E = P.alpha * P.gamma * Math.pow(Math.max(E[k], 1e-6), P.gamma - 1)
+                  * Math.pow(p[k], -P.epsilon);
+      const dl1 = -(p[k] * e_rt - lam1[k] * C + lam2[k] * P.a);
+      const dl2 = -(lam1[k] * (A_E - N[k] * dC_dE) - lam2[k] * P.b);
+      lam1[k - 1] = lam1[k] - dt * dl1;
+      lam2[k - 1] = lam2[k] - dt * dl2;
+    }
+    const pNew = new Array(nSteps + 1);
+    for (let k = 0; k <= nSteps; k++) {
+      let best = -Infinity, bestP = p[k];
+      for (const pp of pGrid) {
+        const Hv = H_val(pp, N[k], E[k], lam1[k], lam2[k], ts[k]);
+        if (Hv > best) { best = Hv; bestP = pp; }
+      }
+      pNew[k] = bestP;
+    }
+    const omega = 0.2;
+    for (let k = 0; k <= nSteps; k++) p[k] = omega * pNew[k] + (1 - omega) * p[k];
+  }
+  // згладження
+  const window_ = 15;
+  const ps = p.slice();
+  for (let k = 0; k < p.length; k++) {
+    let s = 0, c = 0;
+    for (let j = Math.max(0, k - 7); j <= Math.min(p.length - 1, k + 7); j++) {
+      s += ps[j]; c++;
+    }
+    p[k] = s / c;
+  }
+  // фінальний прохід стану
+  N[0] = P.N0; E[0] = P.E0;
+  for (let k = 0; k < nSteps; k++) {
+    const [k1n, k1e] = f_state(N[k], E[k], p[k]);
+    const pmid = (p[k] + p[k + 1]) / 2;
+    const [k2n, k2e] = f_state(N[k] + dt / 2 * k1n, E[k] + dt / 2 * k1e, pmid);
+    const [k3n, k3e] = f_state(N[k] + dt / 2 * k2n, E[k] + dt / 2 * k2e, pmid);
+    const [k4n, k4e] = f_state(N[k] + dt * k3n, E[k] + dt * k3e, p[k + 1]);
+    N[k + 1] = N[k] + dt / 6 * (k1n + 2 * k2n + 2 * k3n + k4n);
+    E[k + 1] = E[k] + dt / 6 * (k1e + 2 * k2e + 2 * k3e + k4e);
+  }
+  return { ts, p, N, E };
+}
+
+function tabOptimal() {
+  const P = getParams();
+  const c = document.getElementById('cv_opt');
+  const ctx = c.getContext('2d');
+  clearCanvas(ctx, c);
+  const opt = optimalControl(P);
+  const fixed = rk4(P.N0, P.E0, () => P.p_fix, P, 0, P.T, 600);
+
+  // дві панелі — ціна і N
+  const m = { l: 65, r: 65, t: 30, b: 50 };
+  const w = c.width - m.l - m.r, h = c.height - m.t - m.b;
+  ctx.strokeStyle = '#cbd5e0'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(m.l, m.t); ctx.lineTo(m.l, m.t + h);
+  ctx.lineTo(m.l + w, m.t + h); ctx.lineTo(m.l + w, m.t); ctx.stroke();
+  const pMax = 32, NMax = Math.max(...opt.N, ...fixed.Ns) * 1.1;
+  ctx.strokeStyle = '#edf0f5'; ctx.lineWidth = 0.5;
+  for (let i = 1; i <= 5; i++) {
+    const x = m.l + w * i / 5;
+    ctx.beginPath(); ctx.moveTo(x, m.t); ctx.lineTo(x, m.t + h); ctx.stroke();
+    const y = m.t + h * i / 5;
+    ctx.beginPath(); ctx.moveTo(m.l, y); ctx.lineTo(m.l + w, y); ctx.stroke();
+  }
+  ctx.fillStyle = '#4a5568'; ctx.font = '11px Arial'; ctx.textAlign = 'center';
+  for (let i = 0; i <= 5; i++) {
+    ctx.fillText((P.T * i / 5).toFixed(1), m.l + w * i / 5, m.t + h + 16);
+  }
+  ctx.textAlign = 'right'; ctx.fillStyle = '#3b5bdb';
+  for (let i = 0; i <= 5; i++) {
+    ctx.fillText((pMax * i / 5).toFixed(1), m.l - 6, m.t + h * (5 - i) / 5 + 4);
+  }
+  ctx.textAlign = 'left'; ctx.fillStyle = '#16a34a';
+  for (let i = 0; i <= 5; i++) {
+    ctx.fillText((NMax * i / 5).toFixed(0), m.l + w + 6, m.t + h * (5 - i) / 5 + 4);
+  }
+  ctx.fillStyle = '#1a2332'; ctx.font = '12px Arial'; ctx.textAlign = 'center';
+  ctx.fillText('Час t, місяці', m.l + w / 2, m.t + h + 38);
+  ctx.save(); ctx.translate(15, m.t + h / 2); ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = '#3b5bdb'; ctx.fillText('Ціна p (л)', 0, 0); ctx.restore();
+  ctx.save(); ctx.translate(c.width - 12, m.t + h / 2); ctx.rotate(Math.PI / 2);
+  ctx.fillStyle = '#16a34a'; ctx.fillText('N(t) (п)', 0, 0); ctx.restore();
+  ctx.font = 'bold 13px Arial'; ctx.fillStyle = '#1e3a8a';
+  ctx.fillText('Оптимальне керування vs фіксована ціна', c.width / 2, 18);
+
+  // лінії: p*(t), p_fix, N_opt, N_fixed
+  function px(t) { return m.l + w * t / P.T; }
+  function pyP(p_) { return m.t + h * (1 - p_ / pMax); }
+  function pyN(n_) { return m.t + h * (1 - n_ / NMax); }
+  ctx.strokeStyle = '#3b5bdb'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i < opt.ts.length; i++) {
+    if (i === 0) ctx.moveTo(px(opt.ts[i]), pyP(opt.p[i]));
+    else ctx.lineTo(px(opt.ts[i]), pyP(opt.p[i]));
+  }
+  ctx.stroke();
+  // фіксована
+  ctx.strokeStyle = '#3b5bdb'; ctx.setLineDash([6, 3]); ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(px(0), pyP(P.p_fix)); ctx.lineTo(px(P.T), pyP(P.p_fix));
+  ctx.stroke(); ctx.setLineDash([]);
+  // N_opt і N_fixed
+  ctx.strokeStyle = '#16a34a'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i < opt.ts.length; i++) {
+    if (i === 0) ctx.moveTo(px(opt.ts[i]), pyN(opt.N[i]));
+    else ctx.lineTo(px(opt.ts[i]), pyN(opt.N[i]));
+  }
+  ctx.stroke();
+  ctx.strokeStyle = '#16a34a'; ctx.setLineDash([6, 3]); ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  for (let i = 0; i < fixed.ts.length; i++) {
+    if (i === 0) ctx.moveTo(px(fixed.ts[i]), pyN(fixed.Ns[i]));
+    else ctx.lineTo(px(fixed.ts[i]), pyN(fixed.Ns[i]));
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+
+  // легенда
+  ctx.font = '12px Arial'; ctx.textAlign = 'left';
+  ctx.fillStyle = '#3b5bdb'; ctx.fillRect(m.l + 12, m.t + 12, 16, 3);
+  ctx.fillStyle = '#1a2332'; ctx.fillText('p*(t)', m.l + 34, m.t + 16);
+  ctx.fillStyle = '#3b5bdb'; ctx.fillRect(m.l + 74, m.t + 12, 16, 3);
+  ctx.fillStyle = '#1a2332'; ctx.fillText('p_фікс', m.l + 96, m.t + 16);
+  ctx.fillStyle = '#16a34a'; ctx.fillRect(m.l + 142, m.t + 12, 16, 3);
+  ctx.fillStyle = '#1a2332'; ctx.fillText('N(t) опт', m.l + 164, m.t + 16);
+  ctx.fillStyle = '#16a34a'; ctx.fillRect(m.l + 224, m.t + 12, 16, 3);
+  ctx.fillStyle = '#1a2332'; ctx.fillText('N(t) фікс', m.l + 246, m.t + 16);
+
+  // метрики
+  let Jopt = 0, Jfix = 0;
+  for (let i = 0; i < opt.ts.length - 1; i++) {
+    const dt_ = opt.ts[i + 1] - opt.ts[i];
+    Jopt += 0.5 * (opt.p[i] * opt.N[i] * Math.exp(-P.r * opt.ts[i]) +
+                   opt.p[i + 1] * opt.N[i + 1] * Math.exp(-P.r * opt.ts[i + 1])) * dt_;
+    Jfix += 0.5 * (P.p_fix * fixed.Ns[i] * Math.exp(-P.r * fixed.ts[i]) +
+                   P.p_fix * fixed.Ns[i + 1] * Math.exp(-P.r * fixed.ts[i + 1])) * dt_;
+  }
+  const gain = (Jopt - Jfix) / Jfix * 100;
+  document.getElementById('opt_metrics').innerHTML = `
+    <div class="metric"><span class="metric-label">J (фіксована p)</span>
+      <span class="metric-value">${Jfix.toExponential(3)}</span></div>
+    <div class="metric"><span class="metric-label">J (оптимальна p*)</span>
+      <span class="metric-value">${Jopt.toExponential(3)}</span></div>
+    <div class="metric"><span class="metric-label">Приріст доходу</span>
+      <span class="metric-value stable">+${gain.toFixed(2)}%</span></div>
+    <div class="metric"><span class="metric-label">N(T) при p*</span>
+      <span class="metric-value">${opt.N[opt.N.length-1].toFixed(0)}</span></div>
+    <div class="metric"><span class="metric-label">p*(0) — стартова ціна</span>
+      <span class="metric-value">${opt.p[0].toFixed(2)}</span></div>
+    <div class="metric"><span class="metric-label">p*(T) — кінцева ціна</span>
+      <span class="metric-value">${opt.p[opt.p.length-1].toFixed(2)}</span></div>
+  `;
+}
+
+// ========================== Контроль вкладок ==========================
+function showTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  event.target.classList.add('active');
+  document.getElementById('tab-' + name).classList.add('active');
+}
+
+function runAll() {
+  try {
+    tabDynamics();
+    tabPhase();
+    tabStationary();
+    tabJacobian();
+    tabOptimal();
+    const s = document.getElementById('status');
+    s.style.display = 'block'; s.className = 'status ok';
+    s.textContent = '✓ Обчислення виконано успішно';
+  } catch (e) {
+    const s = document.getElementById('status');
+    s.style.display = 'block'; s.className = 'status error';
+    s.textContent = '⚠ Помилка: ' + e.message;
+  }
+}
+
+function resetParams() {
+  document.getElementById('C0').value = 0.06;
+  document.getElementById('C1').value = 0.004;
+  document.getElementById('C2').value = 0.002;
+  document.getElementById('alpha').value = 350;
+  document.getElementById('gamma').value = 0.6;
+  document.getElementById('epsilon').value = 0.8;
+  document.getElementById('a').value = 0.002;
+  document.getElementById('b').value = 0.1;
+  document.getElementById('Cmax').value = 0.3;
+  document.getElementById('r').value = 0.01;
+  document.getElementById('T').value = 24;
+  document.getElementById('N0').value = 5000;
+  document.getElementById('E0').value = 3;
+  document.getElementById('p_fix').value = 10;
+  runAll();
+}
+
+// автозапуск при завантаженні
+window.addEventListener('load', runAll);
+</script>
+
+</body>
+</html>
